@@ -1,0 +1,8 @@
+__pycache__/
+*.py[cod]
+dist/
+.venv/
+meta.json
+user_files/
+*.anki2*
+*.log
