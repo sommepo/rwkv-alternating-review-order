@@ -2,7 +2,7 @@ Enable or disable through **Tools → RWKV: alternate lowest R / random**.
 
 Requires the RWKV Instant fork and RWKV Instant enabled for the selected deck.
 Changes take effect from the next card. A review session starts with lowest R,
-then random, then lowest R. Completed scheduled review answers advance the
+then random, then lowest R. Every answer to a card the add-on chose advances the
 phase; new/learning answers do not. Undo/redo restore it using the live review log.
 
 Every answer triggers the fork's full active-deck score refresh, completed before

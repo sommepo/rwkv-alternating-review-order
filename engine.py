@@ -6,26 +6,48 @@ import random
 
 
 class Session:
+    """Works out whose turn it is: lowest R or random."""
+
     def __init__(self):
         self.reset()
 
     def reset(self):
         self.key = None
-        self.baseline = None
+        self.picks = []
         self.last = None
 
     def mode(self, col, deck_id):
         key = (id(col), deck_id)
         if key != self.key:
             self.key = key
-            self.baseline = col.db.scalar("select coalesce(max(id), 0) from revlog")
-        # Live revlog makes undo/redo restore the phase automatically. Learning,
-        # relearning, new cards and manual rescheduling do not advance it.
-        answered = col.db.scalar(
-            "select count(*) from revlog where id > ? and type = 1 and ease > 0",
-            self.baseline,
+            self.picks = []
+        return "random" if self._answered(col) % 2 else "lowest R"
+
+    def record(self, col, card_id):
+        """Remember a chosen card and the newest review-log entry at that time."""
+        newest = col.db.scalar("select coalesce(max(id), 0) from revlog")
+        if (card_id, newest) not in self.picks:
+            self.picks.append((card_id, newest))
+
+    def _answered(self, col):
+        """Count the chosen cards that have been answered.
+
+        The review type in the log cannot be used: the fork also puts
+        relearning cards in the review queue (type 2), and early reviews are
+        logged as type 3. Reading the live log makes undo and redo restore the
+        phase. New and learning cards are never chosen, so they do not count.
+        """
+        if not self.picks:
+            return 0
+        rows = col.db.all(
+            "select id, cid from revlog where id > ? and ease > 0 order by id",
+            min(newest for _, newest in self.picks),
         )
-        return "random" if answered % 2 else "lowest R"
+        answers = set()
+        for card_id, newest in self.picks:
+            answers.add(next((i for i, cid in rows if cid == card_id and i > newest), None))
+        answers.discard(None)
+        return len(answers)
 
 
 def select_and_promote(col, scores, mode, rng=random):

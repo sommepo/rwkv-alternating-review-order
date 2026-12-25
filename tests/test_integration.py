@@ -62,6 +62,17 @@ class IntegrationTests(unittest.TestCase):
             self.assertEqual(wrapped(reviewer=self.reviewer), "partial")
             self.assertEqual(len(calls), 1)
 
+    def test_partial_refresh_is_replaced_where_the_fork_calls_it(self):
+        try:
+            from aqt.rwkv import queue_scores as called
+        except ImportError:
+            called = rwkv
+        patched = {(obj, name) for obj, name, *_ in self.addon._patches}
+        for name in self.addon.PARTIAL_REFRESH:
+            self.assertIn((called, name), patched)
+            with patch.object(rwkv, "reviewer_queue_order_enabled", return_value=True):
+                self.assertIsNone(getattr(called, name)(reviewer=self.reviewer))
+
     def test_stale_scores_disable_selection_and_use_native(self):
         native = MagicMock()
         wrapped = self.addon.choose_next(native)

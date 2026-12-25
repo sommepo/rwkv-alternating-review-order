@@ -89,7 +89,9 @@ class BackendTests(unittest.TestCase):
     def test_session_phase_and_undo_redo(self):
         session = engine.Session()
         self.assertEqual(session.mode(self.col, 1), "lowest R")
-        self.answer()
+        chosen = engine.select_and_promote(self.col, self.scores, "lowest R")
+        session.record(self.col, chosen["card_id"])
+        self.assertEqual(self.answer(), chosen["card_id"])
         self.assertEqual(session.mode(self.col, 1), "random")
         self.col.undo()
         self.assertEqual(session.mode(self.col, 1), "lowest R")
@@ -98,13 +100,24 @@ class BackendTests(unittest.TestCase):
         session.reset()
         self.assertEqual(session.mode(self.col, 1), "lowest R")
 
-    def test_only_review_logs_advance_phase(self):
+    def test_relearning_card_in_the_review_queue_advances_phase(self):
+        card = self.col.get_card(self.cards[0])
+        card.type = 3  # relearning, but queued as a review, as the fork does
+        self.col.update_card(card)
         session = engine.Session()
-        self.assertEqual(session.mode(self.col, 1), "lowest R")
-        # Synthetic logs are confined to this disposable test collection.
-        for n, kind in enumerate([0, 2, 3, 4], 1):
-            self.col.db.execute("insert into revlog values (?, ?, 0, 3, 1, 1, 2500, 0, ?)",
-                                n, self.cards[0], kind)
+        session.mode(self.col, 1)
+        chosen = engine.select_and_promote(self.col, self.scores, "lowest R")
+        self.assertEqual(chosen["card_id"], self.cards[0])
+        session.record(self.col, chosen["card_id"])
+        self.answer()
+        self.assertEqual(self.col.db.scalar("select type from revlog"), 2)
+        self.assertEqual(session.mode(self.col, 1), "random")
+
+    def test_answers_to_cards_not_chosen_do_not_advance_phase(self):
+        session = engine.Session()
+        session.mode(self.col, 1)
+        session.record(self.col, self.cards[1])
+        self.col.db.execute("insert into revlog values (1, ?, 0, 3, 1, 1, 2500, 0, 0)", self.cards[0])
         self.assertEqual(session.mode(self.col, 1), "lowest R")
 
     def test_suspended_buried_and_other_deck_excluded(self):

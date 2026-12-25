@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Test add-on for the RWKV Instant Anki fork (26.5+fsrs7)."""
+"""Alternating review order for the RWKV Instant Anki fork."""
 
 import functools
 import logging
@@ -16,6 +16,10 @@ _config = mw.addonManager.getConfig(__name__) or {}
 enabled = bool(_config.get("enabled", True))
 failure = None
 _patches = []
+PARTIAL_REFRESH = (
+    "_candidate_refreshed_rwkv_review_queue_async_work",
+    "_candidate_refreshed_rwkv_review_queue_scores_for_deck",
+)
 
 try:
     import aqt.rwkv_scheduler as rwkv
@@ -25,12 +29,21 @@ try:
     for name in (
         "reviewer_queue_order_enabled", "reviewer_queue_order_refresh_due",
         "reviewer_queue_order_refresh_before_next_card",
-        "_candidate_refreshed_rwkv_review_queue_async_work",
-        "_candidate_refreshed_rwkv_review_queue_scores_for_deck",
         "_reviewer_backend_state_generation", "_rwkv_review_queue_score_maps",
         "_rwkv_review_queue_score_generations",
     ):
         if not hasattr(rwkv, name):
+            raise RuntimeError("Missing RWKV API: " + name)
+    # Newer builds keep the scoring code in aqt/rwkv/, and aqt.rwkv_scheduler
+    # only re-exports the names. The fork calls the two partial-refresh
+    # functions through their own module, so that is where they must be
+    # replaced. Older builds have everything in aqt.rwkv_scheduler.
+    try:
+        from aqt.rwkv import queue_scores as scoring
+    except ImportError:
+        scoring = rwkv
+    for name in PARTIAL_REFRESH:
+        if not hasattr(scoring, name):
             raise RuntimeError("Missing RWKV API: " + name)
     if not hasattr(Scheduler, "rebuild_queued_cards_preserving_current_card"):
         raise RuntimeError("This fork has no queue promotion API")
@@ -83,6 +96,7 @@ def choose_next(original):
                 mode = session.mode(col, deck_id)
                 session.last = select_and_promote(col, scores, mode)
                 if session.last:
+                    session.record(col, session.last["card_id"])
                     logger.debug("RWKV alternating order: %s", session.last)
             except Exception as exc:
                 # No stale-score choices. Disable for this run, leave the native
@@ -147,8 +161,8 @@ mw.form.menuTools.addAction(status_action)
 if failure is None:
     patch(rwkv, "reviewer_queue_order_refresh_due", force_refresh)
     patch(rwkv, "reviewer_queue_order_refresh_before_next_card", force_refresh)
-    patch(rwkv, "_candidate_refreshed_rwkv_review_queue_async_work", full_refresh)
-    patch(rwkv, "_candidate_refreshed_rwkv_review_queue_scores_for_deck", full_refresh)
+    for _name in PARTIAL_REFRESH:
+        patch(scoring, _name, full_refresh)
     patch(Reviewer, "_get_next_v3_card", choose_next)
     gui_hooks.reviewer_will_end.append(session.reset)
     gui_hooks.profile_did_open.append(session.reset)

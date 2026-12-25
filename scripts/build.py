@@ -12,7 +12,7 @@ FILES = ("__init__.py", "engine.py", "config.json", "config.md",
 def build():
     manifest = json.loads((ROOT / "manifest.json").read_text(encoding="utf-8"))
     assert manifest["package"] == "rwkv_alternating_order"
-    assert manifest["human_version"] == "0.1.0"
+    assert manifest["human_version"] == "0.2.0"
     json.loads((ROOT / "config.json").read_text(encoding="utf-8"))
     dist = ROOT / "dist"
     dist.mkdir(exist_ok=True)

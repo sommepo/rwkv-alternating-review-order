@@ -26,7 +26,8 @@ your Anki build and the message shown in the status dialog.
 ## How it works
 
 Each review session starts with lowest R, then random, then lowest R again.
-Completed scheduled review answers advance the phase, including Again.
+Every answer to a card that the add-on chose advances the phase, including Again.
+That covers the relearning cards the fork keeps in the review queue.
 New and learning answers do not advance it. Undo and redo restore the phase
 using the current review log. Leaving the reviewer or toggling the add-on resets
 the sequence.

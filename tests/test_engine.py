@@ -14,10 +14,13 @@ spec.loader.exec_module(engine)
 class Database:
     def __init__(self):
         self.db = sqlite3.connect(":memory:")
-        self.db.execute("create table revlog (id integer, type integer, ease integer)")
+        self.db.execute("create table revlog (id integer, cid integer, type integer, ease integer)")
 
     def scalar(self, query, *args):
         return self.db.execute(query, args).fetchone()[0]
+
+    def all(self, query, *args):
+        return self.db.execute(query, args).fetchall()
 
 
 class Scheduler:
@@ -75,29 +78,60 @@ class EngineTests(unittest.TestCase):
                                        4: -.1, 5: 1.1}, "random", rng)
         self.assertEqual(observed, [1])
 
-    def test_phase_follows_review_logs_and_undo(self):
+    def session(self):
         db = Database()
         self.addCleanup(db.db.close)
-        col = Obj(db=db)
-        session = engine.Session()
+        return Obj(db=db), engine.Session(), db.db
+
+    def test_phase_follows_review_logs_and_undo(self):
+        col, session, db = self.session()
         self.assertEqual(session.mode(col, 1), "lowest R")
-        db.db.execute("insert into revlog values (1, 0, 3)")
+        session.record(col, 10)
+        db.execute("insert into revlog values (1, 99, 0, 3)")  # a learning card
         self.assertEqual(session.mode(col, 1), "lowest R")
-        db.db.execute("insert into revlog values (2, 1, 1)")
+        db.execute("insert into revlog values (2, 10, 1, 1)")
         self.assertEqual(session.mode(col, 1), "random")
-        db.db.execute("delete from revlog where id=2")
+        db.execute("delete from revlog where id=2")
         self.assertEqual(session.mode(col, 1), "lowest R")
-        db.db.execute("insert into revlog values (2, 1, 1)")
+        session.record(col, 10)  # chosen again after undo
+        db.execute("insert into revlog values (2, 10, 1, 1)")
         self.assertEqual(session.mode(col, 1), "random")
         self.assertEqual(session.mode(col, 2), "lowest R")
 
-    def test_session_reset_starts_with_lowest(self):
-        db = Database()
-        self.addCleanup(db.db.close)
-        col = Obj(db=db)
-        session = engine.Session()
+    def test_every_kind_of_chosen_review_advances_the_phase(self):
+        # 1 = review, 2 = relearning card in the review queue, 3 = early review
+        for kind in (1, 2, 3):
+            with self.subTest(kind=kind):
+                col, session, db = self.session()
+                session.mode(col, 1)
+                session.record(col, 10)
+                db.execute("insert into revlog values (1, 10, ?, 3)", (kind,))
+                self.assertEqual(session.mode(col, 1), "random")
+                session.record(col, 11)
+                db.execute("insert into revlog values (2, 11, ?, 3)", (kind,))
+                self.assertEqual(session.mode(col, 1), "lowest R")
+
+    def test_relearning_steps_of_a_failed_choice_count_once(self):
+        col, session, db = self.session()
         session.mode(col, 1)
-        db.db.execute("insert into revlog values (1, 1, 3)")
+        session.record(col, 10)
+        db.execute("insert into revlog values (1, 10, 1, 1)")
+        db.execute("insert into revlog values (2, 10, 2, 3)")
+        self.assertEqual(session.mode(col, 1), "random")
+
+    def test_same_card_chosen_twice_counts_twice(self):
+        col, session, db = self.session()
+        session.mode(col, 1)
+        for n in (1, 2):
+            session.record(col, 10)
+            db.execute("insert into revlog values (?, 10, 1, 1)", (n,))
+        self.assertEqual(session.mode(col, 1), "lowest R")
+
+    def test_session_reset_starts_with_lowest(self):
+        col, session, db = self.session()
+        session.mode(col, 1)
+        session.record(col, 10)
+        db.execute("insert into revlog values (1, 10, 1, 3)")
         self.assertEqual(session.mode(col, 1), "random")
         session.reset()
         self.assertEqual(session.mode(col, 1), "lowest R")
